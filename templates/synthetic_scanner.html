@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synthetic Scanner | MT5</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        :root {
+            --bg: #0b0e14; --panel: #151a24; --border: #232a38;
+            --text: #e2e8f0; --muted: #94a3b8;
+            --green: #10b981; --red: #ef4444;
+            --cyan: #06b6d4; --gold: #f59e0b;
+        }
+        body { background-color: var(--bg); color: var(--text); font-family: 'Inter', sans-serif; margin: 0; padding: 15px; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: var(--panel); padding: 12px 20px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 15px; }
+        .header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 1px; color: var(--cyan); display: flex; align-items: center; gap: 10px; }
+        .controls { display: flex; gap: 15px; align-items: center; }
+        select { background: #0f131c; color: var(--cyan); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-size: 13px; font-weight: 600; outline: none; cursor: pointer; transition: border 0.2s; }
+        select:hover, select:focus { border-color: var(--cyan); }
+        .layout { display: grid; grid-template-columns: 1fr 320px; gap: 15px; flex: 1; min-height: 0; }
+        .chart-container { background: var(--panel); border-radius: 12px; border: 1px solid var(--border); padding: 10px; position: relative; }
+        #chart { width: 100%; height: 100%; border-radius: 8px; }
+        .sidebar { display: flex; flex-direction: column; gap: 15px; overflow-y: auto; }
+        .card { background: var(--panel); border-radius: 12px; padding: 16px; border: 1px solid var(--border); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .card h3 { margin: 0 0 15px 0; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+        
+        .status-row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
+        .status-row:last-child { margin-bottom: 0; }
+        .status-val { font-weight: 600; color: var(--text); }
+
+        .setup-card { display: none; border: 1px solid var(--green); background: rgba(16, 185, 129, 0.05); animation: pulseGlow 2s infinite; }
+        .setup-card.sell { border-color: var(--red); background: rgba(239, 68, 68, 0.05); }
+        @keyframes pulseGlow { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.2); } 70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+        .setup-dir { font-size: 20px; font-weight: 700; margin-bottom: 15px; color: var(--green); display: flex; justify-content: space-between; align-items: center; }
+        .setup-card.sell .setup-dir { color: var(--red); }
+        .setup-strat { font-size: 11px; color: var(--muted); font-weight: 400; }
+        
+        .price-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .price-box { background: rgba(0, 0, 0, 0.2); padding: 10px; border-radius: 6px; border: 1px solid var(--border); text-align: center; }
+        .price-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+        .price-value { font-family: monospace; font-size: 14px; font-weight: 700; }
+
+        .math-box { background: rgba(0, 0, 0, 0.2); padding: 12px; border-radius: 6px; border: 1px solid var(--border); border-left: 3px solid var(--gold); }
+        .math-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+        .math-row:last-child { margin-bottom: 0; }
+
+        .no-setup { text-align: center; color: var(--muted); font-size: 13px; padding: 20px 10px; line-height: 1.5; }
+        .scanning-dot { display: inline-block; width: 8px; height: 8px; background-color: var(--cyan); border-radius: 50%; margin-right: 6px; animation: blink 1.5s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        
+        .reject-list { text-align: left; margin-top: 15px; padding-top: 15px; border-top: 1px dashed var(--border); list-style: none; padding-left: 0; }
+        .reject-list li { font-size: 11px; color: #fca5a5; margin-bottom: 6px; display: flex; align-items: flex-start; gap: 6px; }
+        .reject-list li::before { content: '❌'; font-size: 10px; margin-top: 1px; }
+
+        /* --- NEW: TOAST NOTIFICATION CSS --- */
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+        .toast { background: var(--panel); border: 2px solid var(--cyan); border-radius: 8px; padding: 16px; width: 300px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); animation: slideIn 0.3s ease-out; position: relative; overflow: hidden; }
+        .toast.buy { border-color: var(--green); }
+        .toast.sell { border-color: var(--red); }
+        .toast-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+        .toast-title { font-weight: 700; font-size: 14px; letter-spacing: 1px; }
+        .toast.buy .toast-title { color: var(--green); }
+        .toast.sell .toast-title { color: var(--red); }
+        .toast-close { cursor: pointer; color: var(--muted); font-weight: bold; }
+        .toast-body { font-size: 12px; line-height: 1.5; }
+        .toast-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        
+        @keyframes slideIn { from { transform: translateX(120%); } to { transform: translateX(0); } }
+        @keyframes slideOut { from { transform: translateX(0); opacity: 1; } to { transform: translateX(120%); opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <!-- NEW: Toast Container -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <div class="header">
+        <h1><span style="color: var(--text);">⚡</span> SYNTHETIC SCANNER</h1>
+        <div class="controls">
+            <select id="symbolSelect" onchange="fetchData()">
+                <optgroup label="Volatility Indices">
+                    <option value="R_10">Volatility 10</option><option value="R_25">Volatility 25</option>
+                    <option value="R_50">Volatility 50</option><option value="R_75" selected>Volatility 75</option>
+                    <option value="R_100">Volatility 100</option>
+                </optgroup>
+                <optgroup label="Jump Indices">
+                    <option value="JD10">Jump 10</option><option value="JD25">Jump 25</option>
+                    <option value="JD50">Jump 50</option><option value="JD75">Jump 75</option><option value="JD100">Jump 100</option>
+                </optgroup>
+                <optgroup label="Spike Indices">
+                    <option value="BOOM500">Boom 500</option><option value="BOOM1000">Boom 1000</option>
+                    <option value="CRASH500">Crash 500</option><option value="CRASH1000">Crash 1000</option>
+                </optgroup>
+                <option value="STPRNG">Step Index</option>
+            </select>
+            <select id="tfSelect" onchange="fetchData()">
+                <option value="1m">1m</option><option value="5m">5m</option>
+                <option value="15m" selected>15m</option><option value="1h">1h</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="layout">
+        <div class="chart-container"><div id="chart"></div></div>
+        <div class="sidebar">
+            <div class="card">
+                <h3>Live Status</h3>
+                <div class="status-row"><span style="color: var(--muted);">Current Price:</span><span class="status-val" id="currentPrice" style="color: var(--cyan);">--</span></div>
+                <div class="status-row"><span style="color: var(--muted);">Spread:</span><span class="status-val" id="currentSpread">--</span></div>
+                <div class="status-row"><span style="color: var(--muted);">Data Source:</span><span class="status-val" id="dataSource" style="font-size: 11px;">--</span></div>
+                <div class="status-row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);"><span style="color: var(--muted);">Last Scan:</span><span class="status-val" id="lastScan" style="font-size: 11px; color: var(--muted);">--</span></div>
+            </div>
+
+            <div class="card setup-card" id="setupCard">
+                <div class="setup-dir" id="setupDir"><span>BUY</span><span class="setup-strat" id="setupStrat">Strategy</span></div>
+                <div class="price-grid">
+                    <div class="price-box"><div class="price-label">ENTRY</div><div class="price-value" id="setupEntry">--</div></div>
+                    <div class="price-box"><div class="price-label">STOP LOSS</div><div class="price-value" style="color: var(--red);" id="setupSL">--</div></div>
+                    <div class="price-box"><div class="price-label">TP1</div><div class="price-value" style="color: var(--green);" id="setupTP1">--</div></div>
+                    <div class="price-box"><div class="price-label">TP2</div><div class="price-value" style="color: var(--green);" id="setupTP2">--</div></div>
+                </div>
+                <div class="math-box">
+                    <div class="math-row"><span style="color: var(--muted);">Confidence:</span><span id="setupConf" style="font-weight: 700; color: var(--cyan);">--</span></div>
+                    <div class="math-row"><span style="color: var(--muted);">R:R Ratio:</span><span id="setupRR" style="font-weight: 700; color: var(--cyan);">--</span></div>
+                    <div class="math-row" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);"><span style="color: var(--gold); font-weight: 600;">Kelly Stake:</span><span id="setupKelly" style="font-weight: 700; color: var(--gold);">--</span></div>
+                    <div class="math-row"><span style="color: var(--muted);">Est. Max DD:</span><span id="setupMC" style="color: var(--text);">--</span></div>
+                </div>
+            </div>
+
+            <div class="card" id="noSetupCard">
+                <div class="no-setup">
+                    <div style="margin-bottom: 10px;"><span class="scanning-dot"></span>Scanning market...</div>
+                    <span style="font-size: 11px;">Waiting for a mathematical edge.</span>
+                    <ul class="reject-list" id="rejectReasons"></ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let chart, candleSeries, maSeries, bbUpSeries, bbDnSeries;
+        let currentSymbol = 'R_75'; let currentTf = '15m'; let isInitialLoad = true;
+        let alertedSetups = new Set(); // Prevents alert spam
+
+        // --- NEW: Audio Alert ---
+        function playAlertSound() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.setValueAtTime(440, ctx.currentTime + 0.15);
+                osc.frequency.setValueAtTime(880, ctx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.5);
+            } catch(e) { console.log('Audio not supported'); }
+        }
+
+        // --- NEW: Show Toast Notification ---
+        function showToast(data) {
+            const container = document.getElementById('toastContainer');
+            const dirClass = data.setup.direction.toLowerCase();
+            
+            const toast = document.createElement('div');
+            toast.className = `toast ${dirClass}`;
+            toast.innerHTML = `
+                <div class="toast-header">
+                    <span class="toast-title">${data.setup.direction} ${data.name}</span>
+                    <span class="toast-close" onclick="this.parentElement.parentElement.remove()">✕</span>
+                </div>
+                <div class="toast-body">
+                    <div class="toast-row"><span>Entry:</span> <span style="color:var(--cyan);">${data.setup.entry.toFixed(2)}</span></div>
+                    <div class="toast-row"><span>SL:</span> <span style="color:var(--red);">${data.setup.sl.toFixed(2)}</span></div>
+                    <div class="toast-row"><span>TP1:</span> <span style="color:var(--green);">${data.setup.tp1.toFixed(2)}</span></div>
+                    <div class="toast-row"><span>Kelly Stake:</span> <span style="color:var(--gold); font-weight:bold;">$${data.setup.kelly_stake_usd.toFixed(2)}</span></div>
+                </div>
+            `;
+            container.appendChild(toast);
+            
+            // Auto-remove after 15 seconds
+            setTimeout(() => {
+                if (toast.parentElement) {
+                    toast.style.animation = 'slideOut 0.3s ease-in forwards';
+                    setTimeout(() => toast.remove(), 300);
+                }
+            }, 15000);
+        }
+
+        function initChart() {
+            const chartEl = document.getElementById('chart');
+            chart = LightweightCharts.createChart(chartEl, {
+                width: chartEl.clientWidth, height: chartEl.clientHeight,
+                layout: { background: { color: 'transparent' }, textColor: '#94a3b8', fontFamily: 'Inter' },
+                grid: { vertLines: { color: 'rgba(255,255,255,0.03)' }, horzLines: { color: 'rgba(255,255,255,0.03)' } },
+                rightPriceScale: { borderColor: 'rgba(255,255,255,0.1)' },
+                timeScale: { borderColor: 'rgba(255,255,255,0.1)', timeVisible: true, secondsVisible: false }
+            });
+            candleSeries = chart.addCandlestickSeries({ upColor: '#10b981', downColor: '#ef4444', borderVisible: false, wickUpColor: '#10b981', wickDownColor: '#ef4444' });
+            maSeries = chart.addLineSeries({ color: '#06b6d4', lineWidth: 2, crosshairMarkerVisible: false });
+            bbUpSeries = chart.addLineSeries({ color: 'rgba(255,255,255,0.15)', lineWidth: 1, lineStyle: 2, crosshairMarkerVisible: false });
+            bbDnSeries = chart.addLineSeries({ color: 'rgba(255,255,255,0.15)', lineWidth: 1, lineStyle: 2, crosshairMarkerVisible: false });
+        }
+
+        async function fetchData() {
+            const newSymbol = document.getElementById('symbolSelect').value;
+            const newTf = document.getElementById('tfSelect').value;
+            let symbolChanged = false;
+            if (newSymbol !== currentSymbol || newTf !== currentTf) {
+                symbolChanged = true; currentSymbol = newSymbol; currentTf = newTf;
+            }
+            let savedRange = null;
+            if (!symbolChanged && !isInitialLoad) { try { savedRange = chart.timeScale().getVisibleLogicalRange(); } catch(e) {} }
+
+            try {
+                const response = await fetch(`/api/scan?symbol=${newSymbol}&tf=${newTf}`);
+                const data = await response.json();
+                if (data.error) { console.error(data.error); return; }
+
+                if (data.candles) {
+                    candleSeries.setData(data.candles);
+                    maSeries.setData(data.ma_line);
+                    bbUpSeries.setData(data.bb_up_line);
+                    bbDnSeries.setData(data.bb_dn_line);
+                    if (symbolChanged || isInitialLoad) { chart.timeScale().fitContent(); isInitialLoad = false; }
+                    else if (savedRange) { try { chart.timeScale().setVisibleLogicalRange(savedRange); } catch(e) {} }
+                }
+
+                document.getElementById('currentPrice').innerText = data.last_price.toFixed(2);
+                document.getElementById('currentSpread').innerText = data.current_spread.toFixed(2);
+                document.getElementById('dataSource').innerText = data.data_source;
+                document.getElementById('lastScan').innerText = new Date().toLocaleTimeString();
+
+                const setupCard = document.getElementById('setupCard');
+                const noSetupCard = document.getElementById('noSetupCard');
+                const rejectList = document.getElementById('rejectReasons');
+
+                if (data.setup) {
+                    setupCard.style.display = 'block'; noSetupCard.style.display = 'none';
+                    setupCard.className = `card setup-card ${data.setup.direction.toLowerCase()}`;
+                    document.getElementById('setupDir').children[0].innerText = data.setup.direction;
+                    document.getElementById('setupStrat').innerText = data.setup.strategy;
+                    document.getElementById('setupEntry').innerText = data.setup.entry.toFixed(2);
+                    document.getElementById('setupSL').innerText = data.setup.sl.toFixed(2);
+                    document.getElementById('setupTP1').innerText = data.setup.tp1.toFixed(2);
+                    document.getElementById('setupTP2').innerText = data.setup.tp2.toFixed(2);
+                    document.getElementById('setupConf').innerText = data.setup.confidence;
+                    document.getElementById('setupRR').innerText = `1 : ${data.setup.rr.toFixed(2)}`;
+                    document.getElementById('setupKelly').innerText = `$${data.setup.kelly_stake_usd.toFixed(2)}`;
+                    if (data.setup.monte_carlo_stats) document.getElementById('setupMC').innerText = `${data.setup.monte_carlo_stats.avg_max_drawdown_pct}%`;
+                } else {
+                    setupCard.style.display = 'none'; noSetupCard.style.display = 'block';
+                    rejectList.innerHTML = '';
+                    if (data.reject_reasons && data.reject_reasons.length > 0) {
+                        data.reject_reasons.forEach(reason => {
+                            const li = document.createElement('li');
+                            li.innerText = reason;
+                            rejectList.appendChild(li);
+                        });
+                    } else {
+                        rejectList.innerHTML = '<li>Waiting for next candle...</li>';
+                    }
+                }
+            } catch (err) { console.error("Fetch error:", err); }
+        }
+
+        // --- NEW: Background Scanner for All Pairs ---
+        async function scanAllPairs() {
+            const tf = document.getElementById('tfSelect').value;
+            try {
+                const response = await fetch(`/api/scan_all?tf=${tf}`);
+                const data = await response.json();
+                
+                if (data.setups && data.setups.length > 0) {
+                    data.setups.forEach(item => {
+                        // Create a unique key to prevent spamming the same alert
+                        const alertKey = `${item.symbol}_${item.setup.direction}_${item.setup.entry.toFixed(1)}`;
+                        
+                        if (!alertedSetups.has(alertKey)) {
+                            alertedSetups.add(alertKey);
+                            playAlertSound();
+                            showToast(item);
+                            
+                            // Clean up old alerts after 4 hours to prevent memory leaks
+                            setTimeout(() => alertedSetups.delete(alertKey), 4 * 60 * 60 * 1000);
+                        }
+                    });
+                }
+            } catch (err) {
+                console.error("Background scan error:", err);
+            }
+        }
+
+        window.addEventListener('load', () => {
+            initChart(); 
+            fetchData();
+            
+            // Main chart refresh every 15s
+            setInterval(fetchData, 15000);
+            
+            // Background alert scanner every 60s
+            setInterval(scanAllPairs, 60000);
+            setTimeout(scanAllPairs, 5000); // Initial scan 5s after load
+
+            window.addEventListener('resize', () => {
+                const chartEl = document.getElementById('chart');
+                chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+            });
+        });
+    </script>
+</body>
+</html>
